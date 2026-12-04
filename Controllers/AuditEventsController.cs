@@ -44,7 +44,11 @@ public class AuditEventsController : ControllerBase
     [HttpGet]
     public async Task<ActionResult<List<AuditEventResponse>>> GetAll(
     [FromQuery] int pageNumber = 1,
-    [FromQuery] int pageSize = 10)
+    [FromQuery] int pageSize = 10,
+    [FromQuery] string? actorId = null,
+    [FromQuery] string? eventType = null,
+    [FromQuery] string? resourceId = null,
+    [FromQuery] string? resourceType = null)
     {
         if (pageNumber < 1 || pageSize < 1 || pageSize > 100)
         {
@@ -53,7 +57,11 @@ public class AuditEventsController : ControllerBase
 
         var result = await _auditEventService.GetAllAsync(
             pageNumber,
-            pageSize);
+            pageSize,
+            actorId,
+            eventType,
+            resourceId,
+            resourceType);
 
         return Ok(result);
     }

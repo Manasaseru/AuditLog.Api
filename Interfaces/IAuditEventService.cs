@@ -10,5 +10,9 @@ public interface IAuditEventService
 
     Task<List<AuditEventResponse>> GetAllAsync(
     int pageNumber,
-    int pageSize);
+    int pageSize,
+    string? actorId,
+    string? eventType,
+    string? resourceId,
+    string? resourceType);
 }

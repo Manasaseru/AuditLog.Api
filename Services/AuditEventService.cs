@@ -83,18 +83,35 @@ public class AuditEventService : IAuditEventService
 
     public async Task<List<AuditEventResponse>> GetAllAsync(
     int pageNumber,
-    int pageSize)
+    int pageSize,
+    string? actorId,
+    string? eventType,
+    string? resourceId,
+    string? resourceType)
     {
-        var auditEvents = await _context.AuditEvents
+        var query = _context.AuditEvents
             .AsNoTracking()
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(actorId))
+            query = query.Where(e => e.ActorId == actorId);
+
+        if (!string.IsNullOrWhiteSpace(eventType))
+            query = query.Where(e => e.EventType == eventType);
+
+        if (!string.IsNullOrWhiteSpace(resourceId))
+            query = query.Where(e => e.ResourceId == resourceId);
+
+        if (!string.IsNullOrWhiteSpace(resourceType))
+            query = query.Where(e => e.ResourceType == resourceType);
+
+        var auditEvents = await query
             .OrderBy(e => e.SequenceNumber)
             .Skip((pageNumber - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync();
 
-        return auditEvents
-            .Select(MapToResponse)
-            .ToList();
+        return auditEvents.Select(MapToResponse).ToList();
     }
 
     private static AuditEventResponse MapToResponse(
