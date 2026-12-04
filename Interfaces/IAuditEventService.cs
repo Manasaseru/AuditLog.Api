@@ -9,10 +9,14 @@ public interface IAuditEventService
     Task<AuditEventResponse?> GetByIdAsync(long id);
 
     Task<List<AuditEventResponse>> GetAllAsync(
-    int pageNumber,
-    int pageSize,
-    string? actorId,
-    string? eventType,
-    string? resourceId,
-    string? resourceType);
+     int pageNumber,
+     int pageSize,
+     string? actorId,
+     string? eventType,
+     string? resourceId,
+     string? resourceType,
+     DateTime? from,
+     DateTime? to);
+
+    Task<AuditVerificationResponse> VerifyAsync();
 }

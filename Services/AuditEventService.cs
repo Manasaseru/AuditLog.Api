@@ -1,10 +1,10 @@
-﻿using System.Security.Cryptography;
-using System.Text;
-using AuditLog.Api.Data;
+﻿using AuditLog.Api.Data;
 using AuditLog.Api.DTOs;
 using AuditLog.Api.Interfaces;
 using AuditLog.Api.Models;
 using Microsoft.EntityFrameworkCore;
+using AuditLog.Api.Helpers;
+using System.Data;
 
 namespace AuditLog.Api.Services;
 
@@ -21,7 +21,8 @@ public class AuditEventService : IAuditEventService
         CreateAuditEventRequest request)
     {
         await using var transaction =
-            await _context.Database.BeginTransactionAsync();
+                    await _context.Database.BeginTransactionAsync(
+                    IsolationLevel.Serializable);
 
         var lastEvent = await _context.AuditEvents
             .OrderByDescending(e => e.SequenceNumber)
@@ -36,18 +37,15 @@ public class AuditEventService : IAuditEventService
 
         string payloadJson = request.PayloadJson.GetRawText();
 
-    string dataToHash = string.Join("|",
+        string recordHash = AuditHashHelper.ComputeHash(
             sequenceNumber,
             request.EventType,
             request.ActorId,
             request.ResourceType,
             request.ResourceId,
             payloadJson,
-            timestampUtc.ToString("O"),
+            timestampUtc,
             previousHash);
-
-        string recordHash = Convert.ToHexString(
-            SHA256.HashData(Encoding.UTF8.GetBytes(dataToHash)));
 
         var auditEvent = new AuditEvent
         {
@@ -87,7 +85,9 @@ public class AuditEventService : IAuditEventService
     string? actorId,
     string? eventType,
     string? resourceId,
-    string? resourceType)
+    string? resourceType,
+    DateTime? from,
+    DateTime? to)
     {
         var query = _context.AuditEvents
             .AsNoTracking()
@@ -105,6 +105,12 @@ public class AuditEventService : IAuditEventService
         if (!string.IsNullOrWhiteSpace(resourceType))
             query = query.Where(e => e.ResourceType == resourceType);
 
+        if (from.HasValue)
+            query = query.Where(e => e.TimestampUtc >= from.Value);
+
+        if (to.HasValue)
+            query = query.Where(e => e.TimestampUtc <= to.Value);
+
         var auditEvents = await query
             .OrderBy(e => e.SequenceNumber)
             .Skip((pageNumber - 1) * pageSize)
@@ -112,6 +118,84 @@ public class AuditEventService : IAuditEventService
             .ToListAsync();
 
         return auditEvents.Select(MapToResponse).ToList();
+    }
+
+    public async Task<AuditVerificationResponse> VerifyAsync()
+    {
+        var auditEvents = await _context.AuditEvents
+            .AsNoTracking()
+            .OrderBy(e => e.SequenceNumber)
+            .ToListAsync();
+
+        string expectedPreviousHash = new string('0', 64);
+        long expectedSequenceNumber = 1;
+        long verifiedRecords = 0;
+
+        foreach (var auditEvent in auditEvents)
+        {
+            if (auditEvent.SequenceNumber != expectedSequenceNumber)
+            {
+                return new AuditVerificationResponse
+                {
+                    IsValid = false,
+                    FirstInvalidSequenceNumber = auditEvent.SequenceNumber,
+                    ViolationType = "SequenceNumberMismatch",
+                    Message = $"Expected sequence {expectedSequenceNumber}, but found {auditEvent.SequenceNumber}.",
+                    VerifiedRecords = verifiedRecords
+                };
+            }
+
+            if (!string.Equals(
+                auditEvent.PreviousHash,
+                expectedPreviousHash,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                return new AuditVerificationResponse
+                {
+                    IsValid = false,
+                    FirstInvalidSequenceNumber = auditEvent.SequenceNumber,
+                    ViolationType = "PreviousHashMismatch",
+                    Message = "The previous hash does not match the preceding record.",
+                    VerifiedRecords = verifiedRecords
+                };
+            }
+
+            string calculatedHash = AuditHashHelper.ComputeHash(
+                auditEvent.SequenceNumber,
+                auditEvent.EventType,
+                auditEvent.ActorId,
+                auditEvent.ResourceType,
+                auditEvent.ResourceId,
+                auditEvent.PayloadJson,
+                auditEvent.TimestampUtc,
+                auditEvent.PreviousHash);
+
+            if (!string.Equals(
+                auditEvent.RecordHash,
+                calculatedHash,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                return new AuditVerificationResponse
+                {
+                    IsValid = false,
+                    FirstInvalidSequenceNumber = auditEvent.SequenceNumber,
+                    ViolationType = "RecordHashMismatch",
+                    Message = "The record content does not match its stored hash.",
+                    VerifiedRecords = verifiedRecords
+                };
+            }
+
+            expectedPreviousHash = auditEvent.RecordHash;
+            expectedSequenceNumber++;
+            verifiedRecords++;
+        }
+
+        return new AuditVerificationResponse
+        {
+            IsValid = true,
+            Message = "Audit chain verification successful. No integrity violations found.",
+            VerifiedRecords = verifiedRecords
+        };
     }
 
     private static AuditEventResponse MapToResponse(
