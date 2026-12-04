@@ -1,9 +1,11 @@
 using AuditLog.Api.Data;
 using Microsoft.EntityFrameworkCore;
-
+using AuditLog.Api.Interfaces;
+using AuditLog.Api.Services;
 var builder = WebApplication.CreateBuilder(args);
-
+builder.Environment.EnvironmentName = "Development";
 builder.Services.AddControllers();
+builder.Services.AddScoped<IAuditEventService, AuditEventService>();
 builder.Services.AddDbContext<AuditLogDbContext>(options =>
     options.UseSqlServer(
         builder.Configuration.GetConnectionString("DefaultConnection")));

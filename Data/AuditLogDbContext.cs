@@ -14,9 +14,9 @@ public class AuditLogDbContext : DbContext
 	protected override void OnModelCreating(ModelBuilder modelBuilder)
 	{
 		var entity = modelBuilder.Entity<AuditEvent>();
-		entity.ToTable("AuditEvnets", "dbo");
+        entity.ToTable("AuditEvents", "dbo");
 
-		entity.HasKey(e => e.Id);
+        entity.HasKey(e => e.Id);
 
         entity.Property(e => e.Id)
            .ValueGeneratedOnAdd();
