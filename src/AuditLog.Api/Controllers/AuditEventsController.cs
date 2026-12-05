@@ -50,7 +50,8 @@ public class AuditEventsController : ControllerBase
     [FromQuery] string? resourceId = null,
     [FromQuery] string? resourceType = null,
     [FromQuery] DateTime? from = null,
-    [FromQuery] DateTime? to = null)
+    [FromQuery] DateTime? to = null,
+    [FromQuery] bool includeArchived = false)
     {
         if (pageNumber < 1 || pageSize < 1 || pageSize > 100)
         {
@@ -70,7 +71,88 @@ public class AuditEventsController : ControllerBase
             resourceId,
             resourceType,
             from,
-            to);
+            to,
+            includeArchived);
+
+        return Ok(result);
+    }
+
+    [HttpPost("archive")]
+    public async Task<IActionResult> Archive(
+    [FromBody] ArchiveAuditEventsRequest request)
+    {
+        var archivedCount = await _auditEventService.ArchiveBeforeAsync(
+            request.CutoffUtc,
+            request.ArchivedBy,
+            request.Reason);
+
+        return Ok(new
+        {
+            message = "Archival completed successfully.",
+            archivedRecords = archivedCount,
+            cutoffUtc = request.CutoffUtc
+        });
+    }
+
+
+    [HttpPost("{sequenceNumber:long}/redact")]
+    public async Task<IActionResult> Redact(
+    long sequenceNumber,
+    [FromBody] RedactAuditPayloadRequest request)
+    {
+        try
+        {
+            var result = await _auditEventService.RedactPayloadAsync(
+                sequenceNumber,
+                request.JsonPaths,
+                request.RedactedBy,
+                request.Reason);
+
+            if (result == null)
+                return NotFound($"Audit event {sequenceNumber} was not found.");
+
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ex.Message);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ex.Message);
+        }
+    }
+
+
+    [HttpGet("export")]
+    public async Task<IActionResult> Export()
+    {
+        try
+        {
+            byte[] exportBytes =
+                await _auditEventService.ExportBundleAsync();
+
+            return File(
+                exportBytes,
+                "application/json",
+                $"audit-export-{DateTime.UtcNow:yyyyMMddHHmmss}.json");
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(ex.Message);
+        }
+    }
+
+
+    [HttpPost("export/verify")]
+    public async Task<IActionResult> VerifyExport(
+    [FromBody] AuditExportBundle bundle)
+    {
+        var result =
+            await _auditEventService.VerifyExportBundleAsync(bundle);
+
+        if (!result.IsValid)
+            return BadRequest(result);
 
         return Ok(result);
     }

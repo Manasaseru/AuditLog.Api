@@ -16,7 +16,27 @@ public interface IAuditEventService
      string? resourceId,
      string? resourceType,
      DateTime? from,
-     DateTime? to);
+     DateTime? to,
+     bool? includeArchived);
 
     Task<AuditVerificationResponse> VerifyAsync();
+
+    // Scenario B - Retention and archival
+    Task<int> ArchiveBeforeAsync(
+        DateTime cutoffUtc,
+        string archivedBy,
+        string reason);
+
+    // Scenario B - Structured payload redaction
+    Task<RedactedAuditPayloadResponse?> RedactPayloadAsync(
+    long sequenceNumber,
+    List<string> jsonPaths,
+    string redactedBy,
+    string reason);
+
+    // Scenario B - Complete verifiable export
+    Task<byte[]> ExportBundleAsync();
+
+    Task<AuditExportVerificationResponse> VerifyExportBundleAsync(
+    AuditExportBundle bundle);
 }
