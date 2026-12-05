@@ -2,6 +2,7 @@ using AuditLog.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using AuditLog.Api.Interfaces;
 using AuditLog.Api.Services;
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Environment.EnvironmentName = "Development";
 builder.Services.AddControllers();
@@ -26,5 +27,4 @@ app.UseHttpsRedirection();
 app.UseAuthorization();
 
 app.MapControllers();
-
 app.Run();

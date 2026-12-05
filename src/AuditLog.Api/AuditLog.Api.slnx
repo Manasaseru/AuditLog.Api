@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="../AuditLog.Api.Tests/AuditLog.Api.Tests.csproj" />
+  <Project Path="AuditLog.Api.csproj" />
+</Solution>
