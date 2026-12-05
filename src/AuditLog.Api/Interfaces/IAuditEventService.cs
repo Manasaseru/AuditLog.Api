@@ -39,4 +39,13 @@ public interface IAuditEventService
 
     Task<AuditExportVerificationResponse> VerifyExportBundleAsync(
     AuditExportBundle bundle);
+
+
+    // Scenario C - Client account access recording
+    Task<AuditEventResponse> RecordClientAccountAccessAsync(
+        CreateClientAccountAccessRequest request);
+
+    // Scenario C - Compliance access reporting
+    Task<ComplianceAccessReportResponse> GetComplianceAccessReportAsync(
+        ComplianceAccessReportRequest request);
 }

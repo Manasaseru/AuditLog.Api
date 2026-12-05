@@ -140,7 +140,94 @@ The engineer created and manually tested the following protections:
 
 All six operations were manually tested against the SQL Server database and rejected by their respective triggers.
 
-## 5. Automated Testing
+## 5. Scenario C – Compliance Access Reporting
+
+The original requirement was:
+
+> Regulators need to be able to audit access to client account data.
+
+The requirement was intentionally under-specified. AI assistance was used to identify ambiguities, prepare clarification questions, define prototype assumptions, and translate the clarified requirement into an implementation design.
+
+### 5.1 Requirement Clarification and Design
+
+**AI assistance:**
+
+- Identified questions about successful and denied access attempts.
+- Suggested defining supported operations such as View, Search, and Export.
+- Assisted in identifying required event details, including actor, account, operation, outcome, timestamp, application, and correlation ID.
+- Suggested report filters and pagination.
+- Assisted with the clarified working requirement and technical design documentation.
+- Helped identify production security requirements and scope boundaries.
+
+**Engineer decisions:**
+
+- Selected a prototype scope that records both granted and denied access.
+- Selected View, Search, and Export as supported operations.
+- Reused the existing `AuditEvents` table and audit hash-chain infrastructure.
+- Selected server-generated UTC timestamps.
+- Selected filters for date range, actor, account, operation, and outcome.
+- Documented assumptions, acceptance criteria, risks, and excluded production integrations.
+
+Detailed clarification and design decisions are documented in `docs/scenario-c-clarification-and-design.md`.
+
+### 5.2 Implementation
+
+**AI assistance:**
+
+- Assisted with request and response DTO design.
+- Suggested the service methods for recording account access and generating compliance reports.
+- Assisted with mapping access outcomes to audit event types.
+- Suggested filtering and pagination logic.
+- Assisted with controller endpoint implementation.
+- Suggested automated test scenarios.
+
+**Engineer implementation and validation:**
+
+- Created `CreateClientAccountAccessRequest`.
+- Created `ComplianceAccessReportRequest`.
+- Created `ComplianceAccessReportResponse`.
+- Extended `IAuditEventService` and `AuditEventService`.
+- Created `ComplianceAccessController`.
+- Implemented `POST /api/compliance/access`.
+- Implemented `GET /api/compliance/access/report`.
+- Recorded granted access as `ClientAccountAccessGranted`.
+- Recorded denied access as `ClientAccountAccessDenied`.
+- Stored operation and outcome information in the event payload.
+- Reused the existing append-only hash chain.
+- Included archived events in compliance reports.
+- Implemented date-range, actor, account, operation, and outcome filters.
+- Implemented pagination.
+
+### 5.3 Manual Validation
+
+The engineer executed the API through Swagger and verified:
+
+- Successful creation of a granted access event.
+- Successful creation of a denied access event.
+- Correct event type, actor, account, and payload details.
+- Compliance report filtering by actor and account.
+- Compliance report filtering by operation and outcome.
+- Successful retrieval of matching records.
+- Correct audit-chain linking for the newly recorded events.
+- Successful final audit-chain verification.
+
+Final verification response confirmed:
+
+- `isValid`: true
+- `verifiedRecords`: 6
+- No integrity violations.
+
+### 5.4 Scope Boundaries and Limitations
+
+The prototype does not include actual client application integration, identity-provider integration, production authorization middleware, regulator-specific authorization, field-level access tracking, or regulatory certification.
+
+The current API accepts ActorId and Outcome from the request body. These values must not be trusted as authoritative in production. Events should be generated from a trusted backend authorization boundary, with actor identity derived from the authenticated principal and outcome determined by the actual authorization decision.
+
+The report currently loads matching events before applying operation and outcome filters and pagination in memory. This is acceptable for the prototype but requires optimization for large datasets.
+
+Detailed implementation scope and limitations are documented in `docs/scenario-c-implementation.md`.
+
+## 6. Automated Testing
 
 AI assistance was used to design test scenarios and prepare xUnit test implementations.
 
@@ -161,12 +248,13 @@ SQLite integration tests use a separate temporary database and do not connect to
 | Retention and archival | 2 |
 | Structured payload redaction | 3 |
 | Bulk export and verification | 4 |
-| **Total** | **12** |
+| Compliance access reporting | 6 |
+| **Total** | **18** |
 
 **Latest complete test execution:**
 
-- Total tests: 12
-- Passed: 12
+- Total tests: 18
+- Passed: 18
 - Failed: 0
 - Skipped: 0
 
@@ -190,8 +278,14 @@ SQLite integration tests use a separate temporary database and do not connect to
 - Detection of tampered audit-event data.
 - Detection of tampered redaction metadata.
 - Rejection of export when the original audit chain is corrupted.
+- Recording granted client account access.
+- Recording denied client account access.
+- Filtering compliance reports by actor and account.
+- Filtering compliance reports by operation and outcome.
+- Compliance report pagination.
+- Compliance report date-range filtering.
 
-## 6. Troubleshooting and Engineering Decisions
+## 7. Troubleshooting and Engineering Decisions
 
 AI assistance was used to investigate and resolve development issues, including:
 
@@ -205,7 +299,7 @@ AI assistance was used to investigate and resolve development issues, including:
 
 The engineer executed the suggested commands, reviewed their outputs, and applied the relevant corrections.
 
-## 7. Limitations and Engineering Responsibility
+## 8. Limitations and Engineering Responsibility
 
 AI-generated suggestions were not treated as automatically correct or production-ready.
 
@@ -237,19 +331,38 @@ The export uses SHA-256 checksums and independent verification. A checksum is no
 
 SQL Server triggers prevent ordinary UPDATE and DELETE operations on the three audit-related tables. Stronger production protection would also require restricted database permissions, controlled administrative access, independent integrity checkpoints, and appropriate operational monitoring.
 
-## 8. Remaining Scope
+**Compliance Reporting**
 
-The implementation completed and validated so far covers:
+The current compliance reporting API is a prototype. It does not yet implement regulator-specific authentication and authorization. Actor identity and access outcomes are currently accepted from the caller and must be derived from trusted server-side authentication and authorization decisions in production.
+
+The report's operation and outcome filtering currently takes place in application memory, which may require optimization for large datasets.
+
+## 9. Final Implementation Status
+
+The assessment scenarios have been implemented and validated at prototype level:
 
 - Scenario A: Append-only audit logging and integrity verification.
 - Scenario B: Retention and archival, structured payload redaction, bulk export, and independent export verification.
+- Scenario C: Requirement clarification, compliance access event recording, and filterable, paginated compliance reporting.
 
-Scenario C has not yet been implemented or validated and remains separate future work.
+### Final Validation Summary
 
-## 9. Conclusion
+| Validation | Result |
+|---|---|
+| API build | Successful |
+| Automated tests | 18 passed, 0 failed |
+| Scenario A manual verification | Completed |
+| Scenario B manual verification | Completed |
+| Scenario B SQL Server trigger checks | 6 operations rejected as expected |
+| Scenario C granted access recording | Successful |
+| Scenario C denied access recording | Successful |
+| Scenario C compliance reporting | Successful |
+| Final audit-chain verification | Valid, 6 records verified |
+
+## 10. Conclusion
 
 AI was used as an engineering productivity assistant for requirement decomposition, architecture guidance, implementation support, troubleshooting, test preparation, and documentation.
 
 The engineer retained ownership of the implementation and validated the application using API execution, SQL Server operations, SQLite-based automated integration tests, and integrity verification.
 
-The current validated test result is 12 passed and 0 failed, with six additional manual SQL Server append-only trigger checks completed successfully.
+The final automated test execution resulted in 18 passed and 0 failed tests. Manual validation also confirmed successful Scenario C access recording and compliance reporting, a valid six-record audit chain, and six SQL Server append-only trigger checks.

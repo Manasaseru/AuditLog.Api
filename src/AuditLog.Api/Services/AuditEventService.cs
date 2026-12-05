@@ -69,6 +69,38 @@ public class AuditEventService : IAuditEventService
         return MapToResponse(auditEvent);
     }
 
+    // Scenario C - Record client account access
+    public async Task<AuditEventResponse> RecordClientAccountAccessAsync(
+        CreateClientAccountAccessRequest request)
+    {
+        if (request == null)
+            throw new ArgumentNullException(nameof(request));
+
+        string eventType = request.Outcome == "Granted"
+            ? "ClientAccountAccessGranted"
+            : "ClientAccountAccessDenied";
+
+        var payload = new
+        {
+            Operation = request.Operation,
+            Outcome = request.Outcome,
+            ApplicationName = request.ApplicationName,
+            CorrelationId = request.CorrelationId,
+            Reason = request.Reason
+        };
+
+        var createRequest = new CreateAuditEventRequest
+        {
+            EventType = eventType,
+            ActorId = request.ActorId,
+            ResourceType = "ClientAccount",
+            ResourceId = request.AccountId,
+            PayloadJson = JsonSerializer.SerializeToElement(payload)
+        };
+
+        return await CreateAsync(createRequest);
+    }
+
     public async Task<AuditEventResponse?> GetByIdAsync(long id)
     {
         var auditEvent = await _context.AuditEvents
@@ -533,6 +565,91 @@ public class AuditEventService : IAuditEventService
                 ? "Export bundle verification successful. All integrity checks passed."
                 : "Export bundle verification failed. One or more integrity checks did not pass."
         });
+    }
+
+    // Scenario C - Generate compliance access report
+    public async Task<ComplianceAccessReportResponse> GetComplianceAccessReportAsync(
+        ComplianceAccessReportRequest request)
+    {
+        if (request == null)
+            throw new ArgumentNullException(nameof(request));
+
+        if (request.FromUtc.HasValue &&
+            request.ToUtc.HasValue &&
+            request.FromUtc.Value > request.ToUtc.Value)
+        {
+            throw new ArgumentException(
+                "FromUtc cannot be later than ToUtc.");
+        }
+
+        if (request.PageNumber < 1)
+            throw new ArgumentException("PageNumber must be greater than zero.");
+
+        if (request.PageSize < 1 || request.PageSize > 100)
+            throw new ArgumentException("PageSize must be between 1 and 100.");
+
+        // Include archived events because compliance reports
+        // must cover the complete audit history.
+        var auditEvents = await _context.AuditEvents
+            .AsNoTracking()
+            .Where(e => e.ResourceType == "ClientAccount")
+            .Where(e =>
+                e.EventType == "ClientAccountAccessGranted" ||
+                e.EventType == "ClientAccountAccessDenied")
+            .Where(e => !request.FromUtc.HasValue ||
+                        e.TimestampUtc >= request.FromUtc.Value)
+            .Where(e => !request.ToUtc.HasValue ||
+                        e.TimestampUtc <= request.ToUtc.Value)
+            .Where(e => string.IsNullOrWhiteSpace(request.ActorId) ||
+                        e.ActorId == request.ActorId)
+            .Where(e => string.IsNullOrWhiteSpace(request.AccountId) ||
+                        e.ResourceId == request.AccountId)
+            .OrderByDescending(e => e.TimestampUtc)
+            .ToListAsync();
+
+        // Operation and outcome are stored inside the JSON payload.
+        var filteredEvents = auditEvents.Where(e =>
+        {
+            using var document = JsonDocument.Parse(e.PayloadJson);
+
+            JsonElement payload = document.RootElement;
+
+            string operation = payload.TryGetProperty(
+                "Operation", out var operationValue)
+                ? operationValue.GetString() ?? string.Empty
+                : string.Empty;
+
+            string outcome = payload.TryGetProperty(
+                "Outcome", out var outcomeValue)
+                ? outcomeValue.GetString() ?? string.Empty
+                : string.Empty;
+
+            bool operationMatches =
+                string.IsNullOrWhiteSpace(request.Operation) ||
+                operation == request.Operation;
+
+            bool outcomeMatches =
+                string.IsNullOrWhiteSpace(request.Outcome) ||
+                outcome == request.Outcome;
+
+            return operationMatches && outcomeMatches;
+        }).ToList();
+
+        int totalRecords = filteredEvents.Count;
+
+        var pagedRecords = filteredEvents
+            .Skip((request.PageNumber - 1) * request.PageSize)
+            .Take(request.PageSize)
+            .Select(MapToResponse)
+            .ToList();
+
+        return new ComplianceAccessReportResponse
+        {
+            TotalRecords = totalRecords,
+            PageNumber = request.PageNumber,
+            PageSize = request.PageSize,
+            Records = pagedRecords
+        };
     }
 
     public async Task<AuditVerificationResponse> VerifyAsync()
