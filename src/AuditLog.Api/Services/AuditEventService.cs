@@ -18,6 +18,7 @@ public class AuditEventService : IAuditEventService
         _context = context;
     }
 
+    //Create a new audit event
     public async Task<AuditEventResponse> CreateAsync(
         CreateAuditEventRequest request)
     {
@@ -69,7 +70,7 @@ public class AuditEventService : IAuditEventService
         return MapToResponse(auditEvent);
     }
 
-    // Scenario C - Record client account access
+    //Record client account access
     public async Task<AuditEventResponse> RecordClientAccountAccessAsync(
         CreateClientAccountAccessRequest request)
     {
@@ -101,6 +102,7 @@ public class AuditEventService : IAuditEventService
         return await CreateAsync(createRequest);
     }
 
+    // Retrieve a specific audit event by ID
     public async Task<AuditEventResponse?> GetByIdAsync(long id)
     {
         var auditEvent = await _context.AuditEvents
@@ -112,6 +114,7 @@ public class AuditEventService : IAuditEventService
             : MapToResponse(auditEvent);
     }
 
+    //Retrieve a paginated list of audit events with optional filters
     public async Task<List<AuditEventResponse>> GetAllAsync(
     int pageNumber,
     int pageSize,
@@ -160,6 +163,7 @@ public class AuditEventService : IAuditEventService
         return auditEvents.Select(MapToResponse).ToList();
     }
 
+    //Archive audit events before a specified cutoff date
     public async Task<int> ArchiveBeforeAsync(
     DateTime cutoffUtc,
     string archivedBy,
@@ -213,6 +217,7 @@ public class AuditEventService : IAuditEventService
     }
 
 
+    //Redact specific fields in an audit event's JSON payload
     public async Task<RedactedAuditPayloadResponse?> RedactPayloadAsync(
         long sequenceNumber,
         List<string> jsonPaths,
@@ -334,7 +339,7 @@ public class AuditEventService : IAuditEventService
         };
     }
 
-
+    // Export the complete audit log as a bundle with manifest
     public async Task<byte[]> ExportBundleAsync()
     {
         await using var transaction =
@@ -414,7 +419,7 @@ public class AuditEventService : IAuditEventService
         return JsonSerializer.SerializeToUtf8Bytes(bundle);
     }
 
-
+    // Verify the integrity of an exported audit bundle
     public Task<AuditExportVerificationResponse> VerifyExportBundleAsync(
         AuditExportBundle bundle)
     {
@@ -567,7 +572,7 @@ public class AuditEventService : IAuditEventService
         });
     }
 
-    // Scenario C - Generate compliance access report
+    // Generate compliance access report
     public async Task<ComplianceAccessReportResponse> GetComplianceAccessReportAsync(
         ComplianceAccessReportRequest request)
     {
@@ -652,6 +657,7 @@ public class AuditEventService : IAuditEventService
         };
     }
 
+    //Verify the integrity of the audit chain in the database
     public async Task<AuditVerificationResponse> VerifyAsync()
     {
         var auditEvents = await _context.AuditEvents
@@ -730,6 +736,7 @@ public class AuditEventService : IAuditEventService
         };
     }
 
+    // Map an AuditEvent entity to an AuditEventResponse DTO
     private static AuditEventResponse MapToResponse(
         AuditEvent auditEvent)
     {
