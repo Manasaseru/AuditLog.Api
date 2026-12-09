@@ -94,6 +94,21 @@ public class AuditEventsController : ControllerBase
         });
     }
 
+    [HttpPost("archive/retention")]
+    public async Task<IActionResult> ArchiveByRetentionPolicy(
+    [FromBody] ArchiveRetentionRequest request)
+    {
+        var archivedCount =
+            await _auditEventService.ArchiveByRetentionPolicyAsync(
+                request.ArchivedBy,
+                request.Reason);
+
+        return Ok(new
+        {
+            message = "Retention-based archival completed successfully.",
+            archivedRecords = archivedCount
+        });
+    }
 
     [HttpPost("{sequenceNumber:long}/redact")]
     public async Task<IActionResult> Redact(

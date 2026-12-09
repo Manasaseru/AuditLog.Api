@@ -12,33 +12,53 @@ using System.Text.Json;
 public class AuditEventService : IAuditEventService
 {
     private readonly AuditLogDbContext _context;
+    private readonly IConfiguration _configuration;
 
-    public AuditEventService(AuditLogDbContext context)
+    private readonly string _signingKeyId;
+
+    private readonly AuditExportSigningService _signingService;
+
+    public AuditEventService(AuditLogDbContext context, IConfiguration configuration, AuditExportSigningService signingService)
     {
         _context = context;
+        _configuration = configuration;
+        _signingKeyId = configuration["AuditExportSigning:KeyId"]
+    ?? throw new InvalidOperationException(
+        "Audit export signing KeyId is not configured.");
+        _signingService = signingService;
     }
 
-    //Create a new audit event
+    /**
+     * need to add duplicate entry restrction
+     */
+    //Create a new audit event and connect it to previous event using SHA-256 hash
     public async Task<AuditEventResponse> CreateAsync(
         CreateAuditEventRequest request)
     {
+        //To avoid concurrent updates to records we use IsolationLevel.Serializable Transactions
         await using var transaction =
                     await _context.Database.BeginTransactionAsync(
                     IsolationLevel.Serializable);
 
+        //get the latest available record by SequenceNumber
         var lastEvent = await _context.AuditEvents
             .OrderByDescending(e => e.SequenceNumber)
             .FirstOrDefaultAsync();
 
+        //generate the sequence number based lastEvent by incrementing the sequence number
         long sequenceNumber = (lastEvent?.SequenceNumber ?? 0) + 1;
 
+        //get the lastEvent Hash if available , else if recordhash is null  create 64-character string of 0's(gensis)
         string previousHash =
             lastEvent?.RecordHash ?? new string('0', 64);
 
+        //get the current dateTime as Utc format
         DateTime timestampUtc = DateTime.UtcNow;
 
+        //get payload JSON element as string string format which is required format for db storage and SHA hash calculation
         string payloadJson = request.PayloadJson.GetRawText();
 
+        //call the helper method to the current record hash with required properties
         string recordHash = AuditHashHelper.ComputeHash(
             sequenceNumber,
             request.EventType,
@@ -49,6 +69,7 @@ public class AuditEventService : IAuditEventService
             timestampUtc,
             previousHash);
 
+        //create the object required to store for record created 
         var auditEvent = new AuditEvent
         {
             SequenceNumber = sequenceNumber,
@@ -62,11 +83,14 @@ public class AuditEventService : IAuditEventService
             RecordHash = recordHash
         };
 
+        //insert the new record to AuditEvent Table
         _context.AuditEvents.Add(auditEvent);
 
+        //save the changes
         await _context.SaveChangesAsync();
+        //finialize the transaction
         await transaction.CommitAsync();
-
+        //return the respone in the required format
         return MapToResponse(auditEvent);
     }
 
@@ -105,6 +129,7 @@ public class AuditEventService : IAuditEventService
     // Retrieve a specific audit event by ID
     public async Task<AuditEventResponse?> GetByIdAsync(long id)
     {
+        //fetch the data with Id
         var auditEvent = await _context.AuditEvents
             .AsNoTracking()
             .FirstOrDefaultAsync(e => e.Id == id);
@@ -126,9 +151,12 @@ public class AuditEventService : IAuditEventService
     DateTime? to,
     bool? includeArchived)
     {
+        //first build a query and perform further filters, pagination on AuditEvents table
         var query = _context.AuditEvents
             .AsNoTracking()
             .AsQueryable();
+
+        //checks whether to fetch the archieved records
         if (!includeArchived ?? false)
         {
             query = query.Where(e =>
@@ -136,6 +164,9 @@ public class AuditEventService : IAuditEventService
                     a.SequenceNumber == e.SequenceNumber));
         }
 
+        /**
+         * filters the data based on the filters as a part of the input request
+         */
         if (!string.IsNullOrWhiteSpace(actorId))
             query = query.Where(e => e.ActorId == actorId);
 
@@ -154,20 +185,19 @@ public class AuditEventService : IAuditEventService
         if (to.HasValue)
             query = query.Where(e => e.TimestampUtc <= to.Value);
 
+        //Apply pagination
         var auditEvents = await query
             .OrderBy(e => e.SequenceNumber)
             .Skip((pageNumber - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync();
 
+        //return the data in a required response format
         return auditEvents.Select(MapToResponse).ToList();
     }
 
     //Archive audit events before a specified cutoff date
-    public async Task<int> ArchiveBeforeAsync(
-    DateTime cutoffUtc,
-    string archivedBy,
-    string reason)
+    public async Task<int> ArchiveBeforeAsync(DateTime cutoffUtc,string archivedBy,string reason)
     {
         if (string.IsNullOrWhiteSpace(archivedBy) ||
             archivedBy.Length > 100)
@@ -216,38 +246,87 @@ public class AuditEventService : IAuditEventService
         return archiveEntries.Count;
     }
 
+    public async Task<int> ArchiveByRetentionPolicyAsync(
+    string archivedBy,
+    string reason)
+    {
+        int retentionDays = _configuration.GetValue<int>(
+            "RetentionPolicy:RetentionDays");
+
+        if (retentionDays <= 0)
+        {
+            throw new InvalidOperationException(
+                "RetentionDays must be greater than zero.");
+        }
+
+        DateTime cutoffUtc = DateTime.UtcNow.AddDays(-retentionDays);
+
+        return await ArchiveBeforeAsync(
+            cutoffUtc,
+            archivedBy,
+            reason);
+    }
 
     //Redact specific fields in an audit event's JSON payload
-    public async Task<RedactedAuditPayloadResponse?> RedactPayloadAsync(
-        long sequenceNumber,
-        List<string> jsonPaths,
-        string redactedBy,
-        string reason)
+    //here we preserve of the original audit payload and original record hash.
+    public async Task<RedactedAuditPayloadResponse?> RedactPayloadAsync(long sequenceNumber,List<string> jsonPaths,string redactedBy,string reason)
     {
+        //check the jsonPaths
         if (jsonPaths == null || jsonPaths.Count == 0)
             throw new ArgumentException("At least one JSON path is required.");
 
+        //check whether jsonpath are null/whitespace or having duplicate data
         if (jsonPaths.Any(string.IsNullOrWhiteSpace) ||
             jsonPaths.Distinct(StringComparer.Ordinal).Count() != jsonPaths.Count)
             throw new ArgumentException("JSON paths must be non-empty and unique.");
 
+        //check whether redactedBy contains Null/whitespace or having length >100
         if (string.IsNullOrWhiteSpace(redactedBy) || redactedBy.Length > 100)
             throw new ArgumentException("Invalid redactedBy value.");
 
+        //check whether reason contains Null/whitespace or having length >1000
         if (string.IsNullOrWhiteSpace(reason) || reason.Length > 1000)
             throw new ArgumentException("Invalid redaction reason.");
 
+        //fetch the record matching with request sequence number
         var auditEvent = await _context.AuditEvents
             .AsNoTracking()
             .FirstOrDefaultAsync(e => e.SequenceNumber == sequenceNumber);
 
+        //if the table does not contain matching record , return null
         if (auditEvent == null)
             return null;
 
+        // Get previous redaction records for this audit event.
+        var existingRedactions = await _context.AuditEventRedactions
+            .Where(r => r.SequenceNumber == sequenceNumber)
+            .OrderByDescending(r => r.RedactedAtUtc)
+            .ToListAsync();
+
+        // Collect all JSON paths that have already been redacted.
+        var alreadyRedactedPaths = existingRedactions
+            .SelectMany(r =>
+                JsonSerializer.Deserialize<List<string>>(
+                    r.RedactedJsonPathsJson) ?? new List<string>())
+            .ToHashSet(StringComparer.Ordinal);
+
+        // Check whether the request contains an already-redacted path.
+        var duplicatePaths = jsonPaths
+            .Where(path => alreadyRedactedPaths.Contains(path))
+            .ToList();
+
+        if (duplicatePaths.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"These JSON paths are already redacted: {string.Join(", ", duplicatePaths)}");
+        }
+
+        //variable to store JSONNode
         JsonNode? payload;
 
         try
         {
+            //store the parsed JSON of the matched record (JSON payload parsing)
             payload = JsonNode.Parse(auditEvent.PayloadJson);
         }
         catch (JsonException)
@@ -255,13 +334,15 @@ public class AuditEventService : IAuditEventService
             throw new InvalidOperationException(
                 "The stored audit payload is not valid JSON.");
         }
-
+        
+        //check whether parsed JSON is a JSONObject
         if (payload is not JsonObject root)
         {
             throw new InvalidOperationException(
                 "Redaction requires a JSON object payload.");
         }
 
+        //iterate over the jsonpaths and Nested JSON-path support.
         foreach (var path in jsonPaths)
         {
             var parts = path.Split('.');
@@ -273,6 +354,7 @@ public class AuditEventService : IAuditEventService
 
             for (int i = 0; i < parts.Length - 1; i++)
             {
+                //Validation of JSON paths.
                 if (!current.TryGetPropertyValue(
                     parts[i], out JsonNode? child) ||
                     child is not JsonObject childObject)
@@ -291,7 +373,7 @@ public class AuditEventService : IAuditEventService
                 throw new ArgumentException(
                     $"JSON property does not exist: {path}");
             }
-
+            //Replacement of selected values with [REDACTED].
             current[propertyName] = JsonValue.Create("[REDACTED]");
         }
 
@@ -301,6 +383,7 @@ public class AuditEventService : IAuditEventService
 
         DateTime redactedAtUtc = DateTime.UtcNow;
 
+        //SHA-256 redaction hash.
         string redactionHash = AuditHashHelper.ComputeRedactionHash(
             sequenceNumber,
             auditEvent.RecordHash,
@@ -405,7 +488,8 @@ public class AuditEventService : IAuditEventService
             GenesisHash = genesisHash,
             FinalRecordHash = finalRecordHash,
             PayloadSha256 = payloadHash,
-            GeneratedAtUtc = exportedAtUtc
+            GeneratedAtUtc = exportedAtUtc,
+            PublicKeyId = _signingKeyId
         };
 
         var bundle = new AuditExportBundle
@@ -413,11 +497,12 @@ public class AuditEventService : IAuditEventService
             Payload = payload,
             Manifest = manifest
         };
-
+        bundle.Signature = _signingService.SignManifest(manifest);
         await transaction.CommitAsync();
 
         return JsonSerializer.SerializeToUtf8Bytes(bundle);
     }
+
 
     // Verify the integrity of an exported audit bundle
     public Task<AuditExportVerificationResponse> VerifyExportBundleAsync(
@@ -430,7 +515,31 @@ public class AuditEventService : IAuditEventService
                 Message = "Export bundle or manifest is missing."
             });
         }
+        bool signatureValid;
 
+        try
+        {
+            signatureValid = _signingService.VerifyManifest(
+                bundle.Manifest,
+                bundle.Signature);
+        }
+        catch (FormatException)
+        {
+            signatureValid = false;
+        }
+
+        if (!signatureValid)
+        {
+            return Task.FromResult(new AuditExportVerificationResponse
+            {
+                IsValid = false,
+                PayloadHashValid = false,
+                ChainValid = false,
+                RedactionsValid = false,
+                VerifiedRecords = 0,
+                Message = "Export bundle digital signature verification failed."
+            });
+        }
         var payload = bundle.Payload;
         var manifest = bundle.Manifest;
 
@@ -660,17 +769,29 @@ public class AuditEventService : IAuditEventService
     //Verify the integrity of the audit chain in the database
     public async Task<AuditVerificationResponse> VerifyAsync()
     {
+        //get all the available auditevents
         var auditEvents = await _context.AuditEvents
             .AsNoTracking()
             .OrderBy(e => e.SequenceNumber)
             .ToListAsync();
 
+        //By default start with gensis hash
         string expectedPreviousHash = new string('0', 64);
+
+        //Default sequence number as 1
         long expectedSequenceNumber = 1;
+
+        //default verified accounts to 0
         long verifiedRecords = 0;
 
+        //iterate through the auditrecords
         foreach (var auditEvent in auditEvents)
         {
+            /**
+             * here its check any mismatch with existing record sequence number
+             * if any user with valid permission updates the sequence number 
+             * we detect and report with detail description
+             */
             if (auditEvent.SequenceNumber != expectedSequenceNumber)
             {
                 return new AuditVerificationResponse
@@ -682,6 +803,11 @@ public class AuditEventService : IAuditEventService
                     VerifiedRecords = verifiedRecords
                 };
             }
+
+            /**
+             * here its check whether any existing record's previoushash is tampered 
+             * if it detects a mistach in the hash , we return the response with tamper details
+             * */
 
             if (!string.Equals(
                 auditEvent.PreviousHash,
@@ -698,6 +824,11 @@ public class AuditEventService : IAuditEventService
                 };
             }
 
+            /**
+             * here if any existing audit record content gets updated like payloadjson
+             * it compare's current record hash with updated hash(with updated content)
+             * if mismatch occurs in the hash , it returns the response with details
+             */
             string calculatedHash = AuditHashHelper.ComputeHash(
                 auditEvent.SequenceNumber,
                 auditEvent.EventType,
@@ -728,6 +859,7 @@ public class AuditEventService : IAuditEventService
             verifiedRecords++;
         }
 
+        //else, if there is no tamper detected , we return the audit chain verification is successfull
         return new AuditVerificationResponse
         {
             IsValid = true,

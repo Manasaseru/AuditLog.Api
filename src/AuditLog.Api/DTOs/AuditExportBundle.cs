@@ -8,6 +8,8 @@ public class AuditExportBundle
     public AuditExportPayload Payload { get; set; } = new();
 
     public AuditExportManifest Manifest { get; set; } = new();
+
+    public string Signature { get; set; } = string.Empty;
 }
 
 public class AuditExportPayload
@@ -42,4 +44,6 @@ public class AuditExportManifest
     public string PayloadSha256 { get; set; } = string.Empty;
 
     public DateTime GeneratedAtUtc { get; set; }
+
+    public string PublicKeyId { get; set; } = string.Empty;
 }

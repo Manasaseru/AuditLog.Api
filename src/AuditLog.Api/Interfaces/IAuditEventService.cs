@@ -27,6 +27,10 @@ public interface IAuditEventService
         string archivedBy,
         string reason);
 
+    Task<int> ArchiveByRetentionPolicyAsync(
+    string archivedBy,
+    string reason);
+
     // Scenario B - Structured payload redaction
     Task<RedactedAuditPayloadResponse?> RedactPayloadAsync(
     long sequenceNumber,

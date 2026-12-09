@@ -6,6 +6,7 @@ namespace AuditLog.Api.Helpers;
 
 public static class AuditHashHelper
 {
+    //Compute hash using SHA-256 for the record created using the meta data
     public static string ComputeHash(
         long sequenceNumber,
         string eventType,
@@ -16,12 +17,15 @@ public static class AuditHashHelper
         DateTime timestampUtc,
         string previousHash)
     {
+        //defensive step to support if any different source with unspecified DateTime for consistent UTC format
         timestampUtc = DateTime.SpecifyKind(
             timestampUtc,
             DateTimeKind.Utc);
 
+        // memorystream to store audit event fields as bytes in memory
         using var stream = new MemoryStream();
 
+        //Take all audit event details and write them into stream in a binary format
         using (var writer = new BinaryWriter(
             stream,
             Encoding.UTF8,
@@ -37,8 +41,10 @@ public static class AuditHashHelper
             writer.Write(previousHash);
         }
 
+        //use SHA256 to generate unique fixed length cryptographic hash from the audit event data
         byte[] hashBytes = SHA256.HashData(stream.ToArray());
 
+        //return the converted hexadecimal string from byte array
         return Convert.ToHexString(hashBytes);
     }
 
