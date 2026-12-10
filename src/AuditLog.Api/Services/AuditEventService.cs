@@ -28,9 +28,6 @@ public class AuditEventService : IAuditEventService
         _signingService = signingService;
     }
 
-    /**
-     * need to add duplicate entry restrction
-     */
     //Create a new audit event and connect it to previous event using SHA-256 hash
     public async Task<AuditEventResponse> CreateAsync(
         CreateAuditEventRequest request)
@@ -92,38 +89,6 @@ public class AuditEventService : IAuditEventService
         await transaction.CommitAsync();
         //return the respone in the required format
         return MapToResponse(auditEvent);
-    }
-
-    //Record client account access
-    public async Task<AuditEventResponse> RecordClientAccountAccessAsync(
-        CreateClientAccountAccessRequest request)
-    {
-        if (request == null)
-            throw new ArgumentNullException(nameof(request));
-
-        string eventType = request.Outcome == "Granted"
-            ? "ClientAccountAccessGranted"
-            : "ClientAccountAccessDenied";
-
-        var payload = new
-        {
-            Operation = request.Operation,
-            Outcome = request.Outcome,
-            ApplicationName = request.ApplicationName,
-            CorrelationId = request.CorrelationId,
-            Reason = request.Reason
-        };
-
-        var createRequest = new CreateAuditEventRequest
-        {
-            EventType = eventType,
-            ActorId = request.ActorId,
-            ResourceType = "ClientAccount",
-            ResourceId = request.AccountId,
-            PayloadJson = JsonSerializer.SerializeToElement(payload)
-        };
-
-        return await CreateAsync(createRequest);
     }
 
     // Retrieve a specific audit event by ID
@@ -305,10 +270,7 @@ public class AuditEventService : IAuditEventService
 
         // Collect all JSON paths that have already been redacted.
         var alreadyRedactedPaths = existingRedactions
-            .SelectMany(r =>
-                JsonSerializer.Deserialize<List<string>>(
-                    r.RedactedJsonPathsJson) ?? new List<string>())
-            .ToHashSet(StringComparer.Ordinal);
+            .SelectMany(r =>JsonSerializer.Deserialize<List<string>>(r.RedactedJsonPathsJson) ?? new List<string>()).ToHashSet(StringComparer.Ordinal);
 
         // Check whether the request contains an already-redacted path.
         var duplicatePaths = jsonPaths
@@ -764,6 +726,38 @@ public class AuditEventService : IAuditEventService
             PageSize = request.PageSize,
             Records = pagedRecords
         };
+    }
+
+    //Record client account access
+    public async Task<AuditEventResponse> RecordClientAccountAccessAsync(
+        CreateClientAccountAccessRequest request)
+    {
+        if (request == null)
+            throw new ArgumentNullException(nameof(request));
+
+        string eventType = request.Outcome == "Granted"
+            ? "ClientAccountAccessGranted"
+            : "ClientAccountAccessDenied";
+
+        var payload = new
+        {
+            Operation = request.Operation,
+            Outcome = request.Outcome,
+            ApplicationName = request.ApplicationName,
+            CorrelationId = request.CorrelationId,
+            Reason = request.Reason
+        };
+
+        var createRequest = new CreateAuditEventRequest
+        {
+            EventType = eventType,
+            ActorId = request.ActorId,
+            ResourceType = "ClientAccount",
+            ResourceId = request.AccountId,
+            PayloadJson = JsonSerializer.SerializeToElement(payload)
+        };
+
+        return await CreateAsync(createRequest);
     }
 
     //Verify the integrity of the audit chain in the database
