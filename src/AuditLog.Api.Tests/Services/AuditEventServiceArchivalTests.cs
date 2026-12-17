@@ -5,6 +5,7 @@ using AuditLog.Api.Interfaces;
 using AuditLog.Api.Models;
 using AuditLog.Api.Services;
 using AuditLog.Api.Tests.Helpers;
+using Microsoft.Extensions.Configuration;
 
 namespace AuditLog.Api.Tests.Services;
 
@@ -18,7 +19,25 @@ public class AuditEventServiceArchivalTests
             await SqliteAuditDbContextFactory.CreateAsync();
 
         var context = database.Context;
-        var service = new AuditEventService(context);
+        // Provide test configuration
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["RetentionPolicy:RetentionDays"] = "30",
+                    ["AuditExportSigning:KeyId"] = "test-key-01"
+                })
+            .Build();
+
+        // Use your existing fake signing service
+        IAuditExportSigningService signingService =
+            new TestAuditExportSigningService();
+
+        // Create service with all required dependencies
+        var service = new AuditEventService(
+            context,
+            configuration,
+            signingService);
 
         await SeedEventsAsync(context);
 
@@ -74,7 +93,26 @@ public class AuditEventServiceArchivalTests
             await SqliteAuditDbContextFactory.CreateAsync();
 
         var context = database.Context;
-        var service = new AuditEventService(context);
+
+        // Provide test configuration
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["RetentionPolicy:RetentionDays"] = "30",
+                    ["AuditExportSigning:KeyId"] = "test-key-01"
+                })
+            .Build();
+
+        // Use your existing fake signing service
+        IAuditExportSigningService signingService =
+            new TestAuditExportSigningService();
+
+        // Create service with all required dependencies
+        var service = new AuditEventService(
+            context,
+            configuration,
+            signingService);
 
         await SeedEventsAsync(context);
 

@@ -1,5 +1,6 @@
 ﻿using AuditLog.Api.Data;
 using AuditLog.Api.DTOs;
+using AuditLog.Api.Errors;
 using AuditLog.Api.Interfaces;
 using AuditLog.Api.Models;
 using Microsoft.EntityFrameworkCore;
@@ -12,20 +13,15 @@ using System.Text.Json;
 public class AuditEventService : IAuditEventService
 {
     private readonly AuditLogDbContext _context;
+    private readonly IAuditExportSigningService _signingService;
+
     private readonly IConfiguration _configuration;
-
-    private readonly string _signingKeyId;
-
-    private readonly AuditExportSigningService _signingService;
-
-    public AuditEventService(AuditLogDbContext context, IConfiguration configuration, AuditExportSigningService signingService)
+    public AuditEventService(AuditLogDbContext context, IConfiguration configuration, IAuditExportSigningService signingService)
     {
         _context = context;
         _configuration = configuration;
-        _signingKeyId = configuration["AuditExportSigning:KeyId"]
-    ?? throw new InvalidOperationException(
-        "Audit export signing KeyId is not configured.");
-        _signingService = signingService;
+        _signingService = signingService
+            ?? throw new ArgumentNullException(nameof(signingService));
     }
 
     //Create a new audit event and connect it to previous event using SHA-256 hash
@@ -279,7 +275,7 @@ public class AuditEventService : IAuditEventService
 
         if (duplicatePaths.Count > 0)
         {
-            throw new InvalidOperationException(
+            throw new AuditValidationException(
                 $"These JSON paths are already redacted: {string.Join(", ", duplicatePaths)}");
         }
 
@@ -293,14 +289,14 @@ public class AuditEventService : IAuditEventService
         }
         catch (JsonException)
         {
-            throw new InvalidOperationException(
+            throw new AuditValidationException(
                 "The stored audit payload is not valid JSON.");
         }
-        
+
         //check whether parsed JSON is a JSONObject
         if (payload is not JsonObject root)
         {
-            throw new InvalidOperationException(
+            throw new AuditValidationException(
                 "Redaction requires a JSON object payload.");
         }
 
@@ -396,7 +392,7 @@ public class AuditEventService : IAuditEventService
 
         if (!verification.IsValid)
         {
-            throw new InvalidOperationException(
+            throw new AuditConflictException(
                 $"Export rejected because the audit chain is invalid: {verification.Message}");
         }
 
@@ -451,7 +447,7 @@ public class AuditEventService : IAuditEventService
             FinalRecordHash = finalRecordHash,
             PayloadSha256 = payloadHash,
             GeneratedAtUtc = exportedAtUtc,
-            PublicKeyId = _signingKeyId
+            PublicKeyId = _signingService.KeyId
         };
 
         var bundle = new AuditExportBundle

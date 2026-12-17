@@ -35,7 +35,10 @@ public class AuditEventsController : ControllerBase
 
         if (result == null)
         {
-            return NotFound();
+            return Problem(
+                detail: $"Audit event {id} was not found.",
+                statusCode: StatusCodes.Status404NotFound,
+                title: "Not Found");
         }
 
         return Ok(result);
@@ -55,12 +58,18 @@ public class AuditEventsController : ControllerBase
     {
         if (pageNumber < 1 || pageSize < 1 || pageSize > 100)
         {
-            return BadRequest("Invalid pagination parameters.");
+            return Problem(
+                detail: "Invalid pagination parameters.",
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Invalid request");
         }
 
         if (from.HasValue && to.HasValue && from.Value > to.Value)
         {
-            return BadRequest("'from' date must be earlier than or equal to 'to' date.");
+            return Problem(
+                detail: "'from' date must be earlier than or equal to 'to' date.",
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Invalid request");
         }
 
         var result = await _auditEventService.GetAllAsync(
@@ -115,49 +124,34 @@ public class AuditEventsController : ControllerBase
     long sequenceNumber,
     [FromBody] RedactAuditPayloadRequest request)
     {
-        try
-        {
-            var result = await _auditEventService.RedactPayloadAsync(
-                sequenceNumber,
-                request.JsonPaths,
-                request.RedactedBy,
-                request.Reason);
+        var result = await _auditEventService.RedactPayloadAsync(
+            sequenceNumber,
+            request.JsonPaths,
+            request.RedactedBy,
+            request.Reason);
 
-            if (result == null)
-                return NotFound($"Audit event {sequenceNumber} was not found.");
+        if (result == null)
+        {
+            return Problem(
+                detail: $"Audit event {sequenceNumber} was not found.",
+                statusCode: StatusCodes.Status404NotFound,
+                title: "Not Found");
+        }
 
-            return Ok(result);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        return Ok(result);
     }
-
 
     [HttpGet("export")]
     public async Task<IActionResult> Export()
     {
-        try
-        {
-            byte[] exportBytes =
-                await _auditEventService.ExportBundleAsync();
+        byte[] exportBytes =
+            await _auditEventService.ExportBundleAsync();
 
-            return File(
-                exportBytes,
-                "application/json",
-                $"audit-export-{DateTime.UtcNow:yyyyMMddHHmmss}.json");
-        }
-        catch (InvalidOperationException ex)
-        {
-            return Conflict(ex.Message);
-        }
+        return File(
+            exportBytes,
+            "application/json",
+            $"audit-export-{DateTime.UtcNow:yyyyMMddHHmmss}.json");
     }
-
 
     [HttpPost("export/verify")]
     public async Task<IActionResult> VerifyExport(
@@ -167,7 +161,22 @@ public class AuditEventsController : ControllerBase
             await _auditEventService.VerifyExportBundleAsync(bundle);
 
         if (!result.IsValid)
-            return BadRequest(result);
+        {
+            var problemDetails = new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Export verification failed",
+                Detail = result.Message,
+                Instance = Request.Path
+            };
+            problemDetails.Extensions["payloadHashValid"] = result.PayloadHashValid;
+            problemDetails.Extensions["chainValid"] = result.ChainValid;
+            problemDetails.Extensions["redactionsValid"] = result.RedactionsValid;
+            problemDetails.Extensions["verifiedRecords"] = result.VerifiedRecords;
+            problemDetails.Extensions["traceId"] = HttpContext.TraceIdentifier;
+
+            return BadRequest(problemDetails);
+        }
 
         return Ok(result);
     }

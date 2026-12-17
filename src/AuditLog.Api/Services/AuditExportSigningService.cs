@@ -1,13 +1,20 @@
 ﻿using AuditLog.Api.DTOs;
+using AuditLog.Api.Interfaces;
 using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace AuditLog.Api.Services
 {
-    public class AuditExportSigningService
+    public class AuditExportSigningService : IAuditExportSigningService
     {
         private readonly string _privateKeyPath;
         private readonly IConfiguration _configuration;
+
+        public string KeyId =>
+        _configuration["AuditExportSigning:KeyId"]
+            ?? throw new InvalidOperationException(
+        "Audit export signing KeyId is not configured.");
+
         public AuditExportSigningService(IConfiguration configuration)
         {
             _privateKeyPath = configuration["AuditExportSigning:PrivateKeyPath"] ??

@@ -1,7 +1,10 @@
-﻿using System.Text.Json;
-using AuditLog.Api.DTOs;
+﻿using AuditLog.Api.DTOs;
+using AuditLog.Api.Interfaces;
 using AuditLog.Api.Services;
 using AuditLog.Api.Tests.Helpers;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using System.Text.Json;
 using Xunit;
 
 namespace AuditLog.Api.Tests.Services;
@@ -14,7 +17,25 @@ public class AuditEventServiceComplianceTests
         await using var factory =
             await SqliteAuditDbContextFactory.CreateAsync();
 
-        var service = new AuditEventService(factory.Context);
+        // Provide test configuration
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["RetentionPolicy:RetentionDays"] = "30",
+                    ["AuditExportSigning:KeyId"] = "test-key-01"
+                })
+            .Build();
+
+        // Use your existing fake signing service
+        IAuditExportSigningService signingService =
+            new TestAuditExportSigningService();
+
+        // Create service with all required dependencies
+        var service = new AuditEventService(
+            factory.Context,
+            configuration,
+            signingService);
 
         var request = new CreateClientAccountAccessRequest
         {
@@ -43,7 +64,25 @@ public class AuditEventServiceComplianceTests
         await using var factory =
             await SqliteAuditDbContextFactory.CreateAsync();
 
-        var service = new AuditEventService(factory.Context);
+        // Provide test configuration
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["RetentionPolicy:RetentionDays"] = "30",
+                    ["AuditExportSigning:KeyId"] = "test-key-01"
+                })
+            .Build();
+
+        // Use your existing fake signing service
+        IAuditExportSigningService signingService =
+            new TestAuditExportSigningService();
+
+        // Create service with all required dependencies
+        var service = new AuditEventService(
+            factory.Context,
+            configuration,
+            signingService);
 
         var request = new CreateClientAccountAccessRequest
         {
@@ -68,7 +107,25 @@ public class AuditEventServiceComplianceTests
         await using var factory =
             await SqliteAuditDbContextFactory.CreateAsync();
 
-        var service = new AuditEventService(factory.Context);
+        // Provide test configuration
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["RetentionPolicy:RetentionDays"] = "30",
+                    ["AuditExportSigning:KeyId"] = "test-key-01"
+                })
+            .Build();
+
+        // Use your existing fake signing service
+        IAuditExportSigningService signingService =
+            new TestAuditExportSigningService();
+
+        // Create service with all required dependencies
+        var service = new AuditEventService(
+            factory.Context,
+            configuration,
+            signingService);
 
         await service.RecordClientAccountAccessAsync(
             new CreateClientAccountAccessRequest
@@ -106,7 +163,25 @@ public class AuditEventServiceComplianceTests
         await using var factory =
             await SqliteAuditDbContextFactory.CreateAsync();
 
-        var service = new AuditEventService(factory.Context);
+        // Provide test configuration
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["RetentionPolicy:RetentionDays"] = "30",
+                    ["AuditExportSigning:KeyId"] = "test-key-01"
+                })
+            .Build();
+
+        // Use your existing fake signing service
+        IAuditExportSigningService signingService =
+            new TestAuditExportSigningService();
+
+        // Create service with all required dependencies
+        var service = new AuditEventService(
+            factory.Context,
+            configuration,
+            signingService);
 
         await service.RecordClientAccountAccessAsync(
             new CreateClientAccountAccessRequest
@@ -144,7 +219,25 @@ public class AuditEventServiceComplianceTests
         await using var factory =
             await SqliteAuditDbContextFactory.CreateAsync();
 
-        var service = new AuditEventService(factory.Context);
+        // Provide test configuration
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["RetentionPolicy:RetentionDays"] = "30",
+                    ["AuditExportSigning:KeyId"] = "test-key-01"
+                })
+            .Build();
+
+        // Use your existing fake signing service
+        IAuditExportSigningService signingService =
+            new TestAuditExportSigningService();
+
+        // Create service with all required dependencies
+        var service = new AuditEventService(
+            factory.Context,
+            configuration,
+            signingService);
 
         for (int i = 1; i <= 3; i++)
         {
@@ -175,7 +268,25 @@ public class AuditEventServiceComplianceTests
         await using var factory =
             await SqliteAuditDbContextFactory.CreateAsync();
 
-        var service = new AuditEventService(factory.Context);
+        // Provide test configuration
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["RetentionPolicy:RetentionDays"] = "30",
+                    ["AuditExportSigning:KeyId"] = "test-key-01"
+                })
+            .Build();
+
+        // Use your existing fake signing service
+        IAuditExportSigningService signingService =
+            new TestAuditExportSigningService();
+
+        // Create service with all required dependencies
+        var service = new AuditEventService(
+            factory.Context,
+            configuration,
+            signingService);
 
         await service.RecordClientAccountAccessAsync(
             new CreateClientAccountAccessRequest
